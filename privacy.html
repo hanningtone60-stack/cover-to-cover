@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0E1420">
+  <title>Privacy Policy — Cover to Cover</title>
+  <style>
+    :root {
+      --bg: #0E1420;
+      --surface: rgba(255, 255, 255, 0.045);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+      --accent: #14B8A6;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 40px 20px 56px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 28px;
+    }
+    .back {
+      display: inline-block;
+      margin-bottom: 18px;
+      color: #5EEAD4;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .back:hover { text-decoration: underline; }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .meta {
+      margin: 0 0 24px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    h2 {
+      margin: 26px 0 8px;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    p, li {
+      font-size: 15px;
+      color: #CBD5E1;
+    }
+    ul {
+      padding-left: 20px;
+      margin: 8px 0;
+    }
+    code {
+      background: rgba(20, 184, 166, 0.14);
+      color: #5EEAD4;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13.5px;
+    }
+    .footer-link {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .footer-link a {
+      color: #5EEAD4;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .footer-link a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <a class="back" href="./index.html">← Back to Cover to Cover</a>
+    <article class="panel">
+      <h1>Privacy Policy</h1>
+      <p class="meta">Cover to Cover • Effective Date: December 2026</p>
+
+      <h2>1. Local-First Data Storage</h2>
+      <p>
+        Cover to Cover is designed as a local-first study application. Your study units, topics,
+        imported PDFs, reading progress, bookmarks, study notes, and study reminders/alarms are
+        stored directly on your own device (in local browser/app storage and IndexedDB).
+      </p>
+
+      <h2>2. Optional Google Sign-In &amp; Google Drive Sync (<code>drive.file</code>)</h2>
+      <p>
+        Signing in with Google is completely optional. If you choose to connect Google Drive for
+        library backup and sync, Cover to Cover requests only the restricted
+        <code>https://www.googleapis.com/auth/drive.file</code> OAuth scope.
+      </p>
+      <ul>
+        <li>Cover to Cover uses this permission solely to create and sync your own dedicated <code>Cover to Cover Library</code> folder in your Google Drive.</li>
+        <li>The app cannot view, access, modify, or delete any other files or folders in your Google Drive outside files it creates or that you explicitly select.</li>
+        <li>We do not sell, rent, or share your files, study activity, or Google user data with advertisers or third-party data brokers.</li>
+      </ul>
+
+      <h2>3. Optional Account Metadata Sync</h2>
+      <p>
+        If you sign in to sync unit lists, topic progress, notes, and settings across devices, that
+        study metadata is transmitted over encrypted HTTPS solely to authenticate your session and
+        synchronize your personal library between your devices.
+      </p>
+
+      <h2>4. Your Control &amp; Data Deletion</h2>
+      <ul>
+        <li>You can export backups, clear local app data, or sign out at any time in <strong>Settings</strong>.</li>
+        <li>You can revoke Cover to Cover's Google Drive access at any time from your Google Account permissions page, and delete the <code>Cover to Cover Library</code> folder directly from Google Drive.</li>
+      </ul>
+
+      <div class="footer-link">
+        <a href="./index.html">Return to Cover to Cover Home</a>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
