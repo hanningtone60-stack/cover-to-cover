@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0E1420">
+  <title>Cover to Cover — Medical Study Organizer</title>
+  <style>
+    :root {
+      --bg: #0E1420;
+      --surface: rgba(255, 255, 255, 0.045);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+      --accent: #14B8A6;
+      --accent-dark: #0D9488;
+      --accent-soft: rgba(20, 184, 166, 0.14);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 50% -10%, rgba(20, 184, 166, 0.14), transparent 70%),
+        var(--bg);
+      display: flex;
+      flex-direction: column;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 40px 20px 32px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 40px 32px;
+      text-align: center;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(20, 184, 166, 0.3);
+      color: #5EEAD4;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin-bottom: 18px;
+    }
+    .logo-mark {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 18px;
+      border-radius: 16px;
+      background: linear-gradient(145deg, #134E4A, #0E1420);
+      border: 1px solid rgba(20, 184, 166, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(30px, 5vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--text);
+    }
+    .tagline {
+      margin: 10px 0 18px;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .lead {
+      max-width: 640px;
+      margin: 0 auto 28px;
+      font-size: 15.5px;
+      color: var(--muted);
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 46px;
+      padding: 0 22px;
+      border-radius: 10px;
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: var(--accent-dark);
+      color: #FFFFFF;
+      border: 1px solid rgba(20, 184, 166, 0.45);
+    }
+    .btn-primary:hover { background: #0F766E; }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+    .sub-links {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .sub-links a {
+      color: #5EEAD4;
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .sub-links a:hover { text-decoration: underline; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: left;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    footer {
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 0 20px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    footer a:hover { color: #5EEAD4; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <div class="logo-mark" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#14B8A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+          <path d="M8 7h8"/>
+          <path d="M8 11h6"/>
+        </svg>
+      </div>
+      <div class="badge">Release v1.0.4 • Android &amp; Windows</div>
+      <h1>Cover to Cover</h1>
+      <p class="tagline">Every unit gets its turn.</p>
+      <p class="lead">
+        A calm, local-first medical study organizer featuring a unit-balanced study dashboard,
+        low-strain built-in PDF reader with smart page resume &amp; study notes, and optional
+        Google Drive library sync across your devices.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.4/Cover-to-Cover-v1.0.4.apk">
+          Download for Android (.apk)
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.4/Cover-to-Cover-v1.0.4.exe">
+          Download for Windows (.exe)
+        </a>
+      </div>
+
+      <div class="sub-links">
+        <a href="https://github.com/hanningtone60-stack/cover-to-cover/releases">All Releases</a>
+        &nbsp;•&nbsp;
+        <span>In-place updates preserve your local units, PDFs, and notes</span>
+      </div>
+    </section>
+
+    <section class="grid" aria-label="Highlights">
+      <article class="card">
+        <h2>Local-First Study Library</h2>
+        <p>Keep textbooks, lecture notes, bookmarks, and topic checklists offline on your own device with zero account lock-in.</p>
+      </article>
+      <article class="card">
+        <h2>Balanced Unit Progress</h2>
+        <p>Track reading coverage across medical units, resume exact PDF pages in one tap, and get fair recommendations for neglected units.</p>
+      </article>
+      <article class="card">
+        <h2>Private Google Drive Sync</h2>
+        <p>Optionally link Google Drive using restricted <code>drive.file</code> permissions to sync only your dedicated Cover to Cover Library folder.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <span>© 2026 Cover to Cover</span>
+    <div>
+      <a href="./privacy.html">Privacy Policy</a>
+      &nbsp;•&nbsp;
+      <a href="https://github.com/hanningtone60-stack/cover-to-cover/releases">GitHub Releases</a>
+    </div>
+  </footer>
+</body>
+</html>
