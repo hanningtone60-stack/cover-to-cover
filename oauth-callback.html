@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0E1420">
+  <title>Returning to Cover to Cover…</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: #0E1420; color: #F1F5F9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+      display: grid; place-items: center;
+    }
+    .card {
+      max-width: 420px; width: calc(100vw - 32px);
+      padding: 28px 24px; border-radius: 16px;
+      background: #161E2E; border: 1px solid rgba(255,255,255,0.1);
+      text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
+    p { margin: 0 0 20px; font-size: 14px; color: #94A3B8; line-height: 1.5; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 100%; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+      border-radius: 10px; background: #0D9488; color: #FFFFFF;
+      font-size: 14px; font-weight: 600; text-decoration: none;
+    }
+    .btn:hover { background: #0F766E; }
+    .sub {
+      display: inline-block; margin-top: 12px;
+      font-size: 13px; color: #5EEAD4; text-decoration: none; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">Returning to Cover to Cover…</h1>
+    <p id="msg">Completing sign-in and handing you back to the app.</p>
+    <a class="btn" id="open-app" href="com.callifae.covertocover://auth-callback">Return to Cover to Cover</a>
+    <a class="sub" id="open-intent" href="#" hidden>Tap here if Android didn’t switch back</a>
+  </div>
+  <script>
+    (function () {
+      var search = window.location.search || '';
+      var hash = window.location.hash || '';
+      var appUrl = 'com.callifae.covertocover://auth-callback' + search + hash;
+      var intentUrl = 'intent://auth-callback' + search + hash + '#Intent;scheme=com.callifae.covertocover;package=com.callifae.covertocover;end';
+      var isAndroid = /Android/i.test(navigator.userAgent || '');
+
+      var openBtn = document.getElementById('open-app');
+      var intentBtn = document.getElementById('open-intent');
+      if (openBtn) openBtn.href = appUrl;
+      if (isAndroid && intentBtn) {
+        intentBtn.href = intentUrl;
+        intentBtn.hidden = false;
+      }
+
+      if (search.indexOf('error=') !== -1 || hash.indexOf('error=') !== -1) {
+        document.getElementById('title').textContent = 'Sign-in did not complete';
+        document.getElementById('msg').textContent = 'Returning you to Cover to Cover…';
+      }
+
+      try {
+        window.location.replace(appUrl);
+      } catch (e) {
+        window.location.href = appUrl;
+      }
+
+      if (isAndroid) {
+        setTimeout(function () {
+          if (!document.hidden) {
+            try { window.location.href = intentUrl; } catch (e) {}
+          }
+        }, 420);
+      }
+    })();
+  </script>
+</body>
+</html>
