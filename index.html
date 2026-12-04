@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0E1420">
   <title>Cover to Cover — Medical Study Organizer</title>
+  <script>
+    (function () {
+      var s = window.location.search || '';
+      var h = window.location.hash || '';
+      if (s.indexOf('code=') !== -1 || s.indexOf('error=') !== -1 || h.indexOf('access_token=') !== -1 || h.indexOf('error=') !== -1) {
+        window.location.replace('./oauth-callback.html' + s + h);
+      }
+    })();
+  </script>
   <style>
     :root {
       --bg: #0E1420;
@@ -58,7 +67,7 @@
       align-items: center;
       gap: 8px;
       padding: 6px 12px;
-      border-radius: 999px;
+      border-radius: 8px;
       background: var(--accent-soft);
       border: 1px solid rgba(20, 184, 166, 0.3);
       color: #5EEAD4;
@@ -195,7 +204,7 @@
           <path d="M8 11h6"/>
         </svg>
       </div>
-      <div class="badge">Release v1.0.5 • Android &amp; Windows</div>
+      <div class="badge">Release v1.0.6 • Android &amp; Windows</div>
       <h1>Cover to Cover</h1>
       <p class="tagline">Every unit gets its turn.</p>
       <p class="lead">
@@ -205,10 +214,10 @@
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.5/Cover-to-Cover-v1.0.5.apk">
+        <a class="btn btn-primary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.6/Cover-to-Cover-v1.0.6.apk">
           Download for Android (.apk)
         </a>
-        <a class="btn btn-secondary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.5/Cover-to-Cover-v1.0.5.exe">
+        <a class="btn btn-secondary" href="https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.6/Cover-to-Cover-v1.0.6.exe">
           Download for Windows (.exe)
         </a>
       </div>
