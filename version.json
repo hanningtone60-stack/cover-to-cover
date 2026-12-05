@@ -1,8 +1,8 @@
 {
-  "version": "1.0.6",
-  "tag": "v1.0.6",
-  "releaseNotes": "Fixed Google Sign-In & Drive OAuth, Unit Edit/Delete modals, IndexedDB upload schema, large PDF streaming, and rounded-rectangle UI polish.",
-  "androidUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.6/Cover-to-Cover-v1.0.6.apk",
-  "windowsUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.6/Cover-to-Cover-v1.0.6.exe",
-  "releaseUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/tag/v1.0.6"
+  "version": "1.0.7",
+  "tag": "v1.0.7",
+  "releaseNotes": "Fixed Google Sign-In OAuth redirects on Windows & Android, updated Settings UI copy, button hierarchy, and storage card visibility.",
+  "androidUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.7/Cover-to-Cover-v1.0.7.apk",
+  "windowsUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.7/Cover-to-Cover-v1.0.7.exe",
+  "releaseUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/tag/v1.0.7"
 }
