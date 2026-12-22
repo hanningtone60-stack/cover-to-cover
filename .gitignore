@@ -1,0 +1,12 @@
+node_modules/
+dist/
+android/
+ios/
+signing/
+*.jks
+*.keystore
+*.p12
+keystore.properties
+
+supabase/.temp/
+

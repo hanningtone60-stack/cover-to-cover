@@ -1,0 +1,101 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const rootDir = path.resolve(__dirname, '..');
+const androidDir = path.join(rootDir, 'android');
+const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
+const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
+const versionPath = path.join(rootDir, 'android-version.json');
+
+if (!fs.existsSync(appGradlePath)) {
+  throw new Error('android/app/build.gradle not found. Run `npx cap add android` first.');
+}
+
+const ver = JSON.parse(fs.readFileSync(versionPath, 'utf8'));
+if (!Number.isInteger(ver.versionCode) || ver.versionCode < 1) {
+  throw new Error('Invalid versionCode in android-version.json');
+}
+if (typeof ver.versionName !== 'string' || !ver.versionName.trim()) {
+  throw new Error('Invalid versionName in android-version.json');
+}
+
+// 1. Ensure AndroidManifest.xml keeps notification and exact-alarm permissions
+if (fs.existsSync(manifestPath)) {
+  let manifest = fs.readFileSync(manifestPath, 'utf8');
+  const perms = [
+    'android.permission.POST_NOTIFICATIONS',
+    'android.permission.SCHEDULE_EXACT_ALARM',
+    'android.permission.USE_EXACT_ALARM'
+  ];
+  const missing = perms.filter(p => !manifest.includes(p));
+  if (missing.length) {
+    const lines = missing.map(p => `    <uses-permission android:name="${p}" />`).join('\n') + '\n';
+    manifest = manifest.replace(/(\s*<\/manifest>)/, '\n' + lines + '$1');
+    fs.writeFileSync(manifestPath, manifest);
+    console.log('Added missing manifest permissions:', missing.join(', '));
+  }
+}
+
+// 2. Patch android/app/build.gradle idempotently
+let gradle = fs.readFileSync(appGradlePath, 'utf8');
+if (!gradle.includes('applicationId "com.callifae.covertocover"')) {
+  throw new Error('Safety abort: unexpected applicationId in android/app/build.gradle');
+}
+
+gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${ver.versionCode}`);
+gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${ver.versionName}"`);
+
+const signingBlock = `    // BEGIN PERSISTENT RELEASE SIGNING (managed by scripts/configure-android.js)
+    signingConfigs {
+        release {
+            def ksPropsFile = file("../keystore.properties")
+            def ksProps = new Properties()
+            if (ksPropsFile.exists()) {
+                ksPropsFile.withInputStream { ksProps.load(it) }
+            }
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ksProps.getProperty("storeFile")
+            def ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ksProps.getProperty("storePassword")
+            def kAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ksProps.getProperty("keyAlias")
+            def kPass = System.getenv("ANDROID_KEY_PASSWORD") ?: ksProps.getProperty("keyPassword")
+            if (ksPath && ksPass && kAlias && kPass) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias kAlias
+                keyPassword kPass
+            }
+        }
+    }
+    // END PERSISTENT RELEASE SIGNING`;
+
+gradle = gradle.replace(/\r?\n\s*\/\/ BEGIN PERSISTENT RELEASE SIGNING[\s\S]*?\/\/ END PERSISTENT RELEASE SIGNING/, '');
+gradle = gradle.replace(/(\s*buildTypes\s*\{)/, '\n' + signingBlock + '$1');
+
+if (!gradle.includes('signingConfig signingConfigs.release')) {
+  gradle = gradle.replace(
+    /(release\s*\{[\s\S]*?minifyEnabled\s+\w+)/,
+    '$1\n            signingConfig signingConfigs.release'
+  );
+}
+
+const guardBlock = `
+// BEGIN RELEASE SIGNING GUARD
+gradle.taskGraph.whenReady { taskGraph ->
+    def needsReleaseSigning = taskGraph.allTasks.any {
+        it.name.toLowerCase().contains("release") &&
+        (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
+    }
+    if (needsReleaseSigning) {
+        def rc = android.signingConfigs.release
+        if (rc.storeFile == null || !rc.storeFile.exists() || !rc.storePassword || !rc.keyAlias || !rc.keyPassword) {
+            throw new GradleException("Release signing credentials missing. Provide android/keystore.properties or ANDROID_KEYSTORE_* environment variables.")
+        }
+    }
+}
+// END RELEASE SIGNING GUARD`;
+
+gradle = gradle.replace(/\r?\n\/\/ BEGIN RELEASE SIGNING GUARD[\s\S]*?\/\/ END RELEASE SIGNING GUARD/, '');
+gradle = gradle.trimEnd() + '\n' + guardBlock + '\n';
+
+fs.writeFileSync(appGradlePath, gradle);
+console.log(`Configured android/app/build.gradle: versionCode=${ver.versionCode}, versionName="${ver.versionName}"`);

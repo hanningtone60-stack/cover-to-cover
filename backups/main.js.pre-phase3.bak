@@ -1,0 +1,35 @@
+const { app, BrowserWindow, session, shell, dialog } = require('electron');
+const path = require('path');
+app.setAppUserModelId('com.callifae.covertocover'); // needed for Windows notifications
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1200, height: 800, minWidth: 380, minHeight: 600,
+    backgroundColor: '#355e3b', autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true }
+  });
+  win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith('mailto:') || /^https?:/i.test(url)) {
+      e.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+  win.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Close Cover to Cover?',
+      message: 'A reading timer or unsaved edit is active. Close anyway?'
+    });
+    if (choice === 0) e.preventDefault();
+  });
+}
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['notifications', 'fileSystem', 'clipboard-sanitized-write'].includes(permission)));
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

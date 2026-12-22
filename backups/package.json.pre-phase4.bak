@@ -1,0 +1,55 @@
+{
+  "name": "cover-to-cover",
+  "version": "1.0.0",
+  "description": "Cover to Cover",
+  "author": "Callifae",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "cap:sync": "cap sync",
+    "android": "cap open android",
+    "android:configure": "node scripts/configure-android.js",
+    "android:release": "node scripts/configure-android.js && npx cap sync android && cd android && gradlew.bat assembleRelease",
+    "ios": "cap open ios",
+    "icons": "capacitor-assets generate",
+    "pc": "electron .",
+    "pc:build": "electron-builder --win --mac"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.callifae.covertocover",
+    "productName": "Cover to Cover",
+    "files": [
+      "electron/**",
+      "www/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "resources/icon.png"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "resources/icon.png",
+      "category": "public.app-category.education"
+    }
+  }
+}

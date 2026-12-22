@@ -1,0 +1,16 @@
+{
+  "appId": "com.callifae.covertocover",
+  "appName": "Cover to Cover",
+  "webDir": "www",
+  "backgroundColor": "#0E1420",
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#0E1420",
+      "showSpinner": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon",
+      "iconColor": "#355e3b"
+    }
+  }
+}

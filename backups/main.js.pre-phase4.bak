@@ -1,0 +1,173 @@
+const { app, BrowserWindow, session, shell, dialog, ipcMain } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { execFile } = require('child_process');
+
+app.setAppUserModelId('com.callifae.covertocover'); // needed for Windows notifications
+
+const MAX_DOC_BYTES = 150 * 1024 * 1024;
+const ALLOWED_EXT = new Set(['pdf','doc','docx','ppt','pptx','xls','xlsx','txt','md','rtf','epub','odt','odp','csv','mp3','m4a','mp4','mov','webm','png','jpg','jpeg']);
+
+function allowedRootsFile() { return path.join(app.getPath('userData'), 'ctc-allowed-folders.json'); }
+function loadAllowedRoots() {
+  try {
+    const arr = JSON.parse(fs.readFileSync(allowedRootsFile(), 'utf8'));
+    return new Set(Array.isArray(arr) ? arr.map(p => path.resolve(String(p))) : []);
+  } catch (e) { return new Set(); }
+}
+function saveAllowedRoots(set) {
+  try { fs.writeFileSync(allowedRootsFile(), JSON.stringify([...set]), 'utf8'); } catch (e) {}
+}
+let allowedRoots = null;
+function getAllowedRoots() {
+  if (!allowedRoots) allowedRoots = loadAllowedRoots();
+  return allowedRoots;
+}
+function isAuthorizedRoot(folderPath) {
+  if (typeof folderPath !== 'string' || !folderPath) return false;
+  return getAllowedRoots().has(path.resolve(folderPath));
+}
+function safeSubPath(rootDir, relPath) {
+  const root = path.resolve(rootDir);
+  const full = path.resolve(root, String(relPath || ''));
+  if (full !== root && !full.startsWith(root + path.sep)) throw new Error('Access denied outside linked folder');
+  return full;
+}
+async function walkFolder(dir, prefix, out, depth) {
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  for (const ent of entries) {
+    if (ent.name.startsWith('.')) continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isFile()) {
+      const st = await fs.promises.stat(full);
+      const ext = path.extname(ent.name).slice(1).toLowerCase();
+      if (!ALLOWED_EXT.has(ext) || st.size > MAX_DOC_BYTES) continue;
+      out.push({ path: prefix + ent.name, name: ent.name, size: st.size, lastModified: Math.floor(st.mtimeMs) });
+    } else if (ent.isDirectory() && depth < 3) {
+      await walkFolder(full, prefix + ent.name + '/', out, depth + 1);
+    }
+  }
+}
+function tempDocsDir() {
+  const d = path.join(app.getPath('temp'), 'cover-to-cover-docs');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+function sanitizeDocName(name, allowedExts) {
+  const base = path.basename(String(name || 'presentation.pptx')).replace(/[^a-zA-Z0-9._ -]/g, '_');
+  const ext = path.extname(base).slice(1).toLowerCase();
+  if (!allowedExts.includes(ext)) throw new Error('Unsupported presentation file type');
+  return `${Date.now()}_${base}`;
+}
+function findSoffice() {
+  const candidates = process.platform === 'win32'
+    ? ['C:\\Program Files\\LibreOffice\\program\\soffice.exe', 'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe', 'soffice.exe']
+    : process.platform === 'darwin'
+      ? ['/Applications/LibreOffice.app/Contents/MacOS/soffice', 'soffice']
+      : ['soffice', '/usr/bin/soffice', '/usr/local/bin/soffice'];
+  for (const c of candidates) {
+    if (path.isAbsolute(c)) { if (fs.existsSync(c)) return c; }
+    else return c;
+  }
+  return 'soffice';
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1200, height: 800, minWidth: 380, minHeight: 600,
+    backgroundColor: '#355e3b', autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }
+  });
+  win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith('mailto:') || /^https?:/i.test(url)) {
+      e.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+  win.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Close Cover to Cover?',
+      message: 'A reading timer or unsaved edit is active. Close anyway?'
+    });
+    if (choice === 0) e.preventDefault();
+  });
+}
+
+ipcMain.handle('ctc:pick-folder', async (ev) => {
+  const win = BrowserWindow.fromWebContents(ev.sender);
+  const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  if (res.canceled || !res.filePaths || !res.filePaths.length) return null;
+  const resolved = path.resolve(res.filePaths[0]);
+  const roots = getAllowedRoots();
+  roots.add(resolved);
+  saveAllowedRoots(roots);
+  return { path: resolved, name: path.basename(resolved) || resolved };
+});
+
+ipcMain.handle('ctc:scan-folder', async (ev, folderPath) => {
+  if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
+  const out = [];
+  await walkFolder(path.resolve(folderPath), '', out, 0);
+  return out;
+});
+
+ipcMain.handle('ctc:read-folder-file', async (ev, { folderPath, relPath }) => {
+  if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
+  const full = safeSubPath(folderPath, relPath);
+  const st = await fs.promises.stat(full);
+  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds 150 MB limit');
+  const buf = await fs.promises.readFile(full);
+  return new Uint8Array(buf);
+});
+
+ipcMain.handle('ctc:open-presentation', async (ev, { name, bytes }) => {
+  const safeName = sanitizeDocName(name, ['ppt', 'pptx', 'odp']);
+  const buf = Buffer.from(bytes);
+  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds 150 MB limit');
+  const outPath = path.join(tempDocsDir(), safeName);
+  await fs.promises.writeFile(outPath, buf);
+  const errMsg = await shell.openPath(outPath);
+  if (errMsg) throw new Error(errMsg);
+  return { ok: true, path: outPath };
+});
+
+ipcMain.handle('ctc:convert-presentation-pdf', async (ev, { name, bytes }) => {
+  const safeName = sanitizeDocName(name, ['ppt', 'pptx', 'odp']);
+  const buf = Buffer.from(bytes);
+  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds 150 MB limit');
+  const workDir = path.join(tempDocsDir(), 'conv-' + Date.now());
+  await fs.promises.mkdir(workDir, { recursive: true });
+  const inPath = path.join(workDir, safeName);
+  await fs.promises.writeFile(inPath, buf);
+  const soffice = findSoffice();
+  try {
+    await new Promise((res, rej) => {
+      execFile(soffice, ['--headless', '--convert-to', 'pdf', '--outdir', workDir, inPath], { timeout: 25000 }, (err) => {
+        if (err) rej(err); else res();
+      });
+    });
+    const outPdf = path.join(workDir, safeName.replace(/\.[^.]+$/, '.pdf'));
+    const pdfBuf = await fs.promises.readFile(outPdf);
+    return { ok: true, pdf: new Uint8Array(pdfBuf) };
+  } catch (e) {
+    return { ok: false, reason: e.code === 'ENOENT' ? 'no-libreoffice' : (e.message || 'conversion-failed') };
+  } finally {
+    fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['notifications', 'fileSystem', 'clipboard-sanitized-write'].includes(permission)));
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on('will-quit', () => {
+  try { fs.rmSync(path.join(app.getPath('temp'), 'cover-to-cover-docs'), { recursive: true, force: true }); } catch (e) {}
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
