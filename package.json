@@ -7,7 +7,7 @@
   "private": true,
   "main": "electron/main.js",
   "scripts": {
-    "test": "node --test tests/auth-oauth.test.js",
+    "test": "node --test tests/auth-oauth.test.js tests/sync-reliability.test.js tests/batch1-document-experience.test.js tests/batch2-units-files.test.js tests/batch3-ai-integration.test.js tests/batch4-large-attachments.test.js tests/ai-composer-ui.test.js",
     "cap:sync": "cap sync",
     "android": "cap open android",
     "android:configure": "node scripts/configure-android.js",

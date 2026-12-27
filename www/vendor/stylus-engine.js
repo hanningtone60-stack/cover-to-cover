@@ -420,7 +420,12 @@
     const isMouse = e.pointerType === 'mouse';
     const isTouch = e.pointerType === 'touch';
 
-    if (isMouse && e.button !== 0 && e.buttons === 0) return false;
+    if (isMouse) {
+      const btn = typeof e.button === 'number' ? e.button : 0;
+      const btns = typeof e.buttons === 'number' ? e.buttons : 0;
+      if (btn > 0) return false; // right/middle mouse buttons never ink
+      if (btns > 0 && (btns & 1) === 0) return false; // only primary button held
+    }
     if (isPen) return true;
     if (isTouch) {
       if (prefs && prefs.penOnly) return false; // stylus-only: finger scrolls!

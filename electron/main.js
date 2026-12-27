@@ -3,8 +3,10 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const { pipeline } = require('stream/promises');
 const { execFile } = require('child_process');
+const { SPACE_ERROR_MESSAGE, formatFsError, hasFreeSpace, cleanupStaleTempFiles } = require('./fs-safety');
 
 app.setAppUserModelId('com.callifae.covertocover'); // needed for Windows notifications
 
@@ -29,6 +31,8 @@ function extractProtocolUrlFromArgv(argv) {
 }
 
 const MAX_DOC_BYTES = 1024 * 1024 * 1024; // 1 GiB local managed limit (streamed, never buffered in RAM)
+const MEMORY_READ_MAX_BYTES = 64 * 1024 * 1024; // in-memory read/render cap; larger files stream from disk
+const MEMORY_TOO_LARGE_MESSAGE = 'This file is too large to open in memory here (over 64 MB). PDFs, images, audio and video up to 1 GB stream directly.';
 const ALLOWED_EXT = new Set(['pdf','doc','docx','ppt','pptx','xls','xlsx','txt','md','rtf','epub','odt','ods','odp','csv','tsv','json','log','xml','tex','html','htm','mp3','m4a','mp4','mov','webm','png','jpg','jpeg','webp','gif','svg','bmp']);
 
 function validateOpenFilePath(rawPath) {
@@ -291,16 +295,73 @@ ipcMain.handle('ctc:read-folder-file', async (ev, { folderPath, relPath }) => {
   if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
   const full = safeSubPath(folderPath, relPath);
   const st = await fs.promises.stat(full);
-  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds 150 MB limit');
+  if (!st.isFile()) throw new Error('Selected item is not a file');
+  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds the 1 GB local attachment limit.');
+  if (st.size > MEMORY_READ_MAX_BYTES) throw new Error(MEMORY_TOO_LARGE_MESSAGE);
   const buf = await fs.promises.readFile(full);
   return new Uint8Array(buf);
+});
+
+ipcMain.handle('ctc:read-folder-file-range', async (ev, { folderPath, relPath, start, end }) => {
+  if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
+  const full = safeSubPath(folderPath, relPath);
+  const st = await fs.promises.stat(full);
+  if (!st.isFile()) throw new Error('Selected item is not a file');
+  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds the 1 GB local attachment limit.');
+  const s = Math.max(0, Number(start) || 0);
+  const e = Math.min(st.size, Math.max(s, Number(end) || s));
+  const len = Math.min(8 * 1024 * 1024, e - s);
+  if (len <= 0) return new Uint8Array(0);
+  const fh = await fs.promises.open(full, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(len);
+    const { bytesRead } = await fh.read(buf, 0, len, s);
+    return new Uint8Array(buf.subarray(0, bytesRead));
+  } finally {
+    await fh.close().catch(() => {});
+  }
+});
+
+ipcMain.handle('ctc:get-folder-file-url', async (ev, { folderPath, relPath }) => {
+  if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
+  const full = safeSubPath(folderPath, relPath);
+  try {
+    const st = await fs.promises.stat(full);
+    if (!st.isFile() || st.size <= 0) return { url: '', size: 0 };
+    return { url: pathToFileURL(full).href, size: st.size };
+  } catch (e) {
+    return { url: '', size: 0 };
+  }
+});
+
+// Stream SHA-256 in Node so folder-linked and picked files share the same
+// content identity as manually attached files without buffering whole files in JS.
+function hashFileStream(fullPath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const rs = fs.createReadStream(fullPath);
+    rs.on('data', (chunk) => hash.update(chunk));
+    rs.on('error', reject);
+    rs.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+ipcMain.handle('ctc:hash-folder-file', async (ev, { folderPath, relPath }) => {
+  if (!isAuthorizedRoot(folderPath)) throw new Error('Folder access not authorized');
+  const full = safeSubPath(folderPath, relPath);
+  const st = await fs.promises.stat(full);
+  if (!st.isFile()) throw new Error('Not a file');
+  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds the 1 GB local attachment limit');
+  const sha256 = await hashFileStream(full);
+  return { ok: true, sha256, size: st.size };
 });
 
 async function streamCopyToLibrary(srcPath, safeId) {
   const st = await fs.promises.stat(srcPath);
   if (!st.isFile()) throw new Error('Selected item is not a file');
-  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds 150 MB limit');
+  if (st.size > MAX_DOC_BYTES) throw new Error('File exceeds the 1 GB local attachment limit.');
   const dir = libraryFilesDir();
+  if (!(await hasFreeSpace(dir, st.size))) throw new Error(SPACE_ERROR_MESSAGE);
   const dest = path.join(dir, safeId);
   const tmp = path.join(dir, `${safeId}.${Date.now()}.tmp`);
   try {
@@ -308,7 +369,7 @@ async function streamCopyToLibrary(srcPath, safeId) {
     await fs.promises.rename(tmp, dest);
   } catch (e) {
     try { await fs.promises.unlink(tmp); } catch (_) {}
-    throw e;
+    throw formatFsError(e);
   }
   return { ok: true, size: st.size, mtimeMs: Math.floor(st.mtimeMs) };
 }
@@ -330,10 +391,15 @@ ipcMain.handle('ctc:pick-files', async (ev) => {
       const st = await fs.promises.stat(resolved);
       if (!st.isFile()) continue;
       const name = path.basename(resolved);
+      let sha256 = '';
+      if (st.size <= MAX_DOC_BYTES) {
+        try { sha256 = await hashFileStream(resolved); } catch (_) {}
+      }
       out.push({
         srcPath: resolved,
         name,
         size: st.size,
+        sha256,
         lastModified: Math.floor(st.mtimeMs),
         type: mimeFromExt(name),
         tooLarge: st.size > MAX_DOC_BYTES
@@ -346,35 +412,65 @@ ipcMain.handle('ctc:pick-files', async (ev) => {
 ipcMain.handle('ctc:copy-file-from-path', async (_ev, { id, srcPath }) => {
   const safeId = sanitizeDocId(id);
   const resolved = path.resolve(String(srcPath || ''));
-  return streamCopyToLibrary(resolved, safeId);
+  try {
+    return await streamCopyToLibrary(resolved, safeId);
+  } catch (e) {
+    throw formatFsError(e);
+  }
 });
 
-ipcMain.handle('ctc:save-doc-start', async (_ev, id) => {
+async function abortPendingWrite(tmpId, entry) {
+  try { if (entry && entry.ws) entry.ws.destroy(); } catch (e) {}
+  pendingWriteStreams.delete(String(tmpId || ''));
+  if (entry && entry.tmpPath) {
+    try { await fs.promises.unlink(entry.tmpPath); } catch (e) {}
+  }
+}
+
+ipcMain.handle('ctc:save-doc-start', async (_ev, idOrOpts) => {
+  const id = (idOrOpts && typeof idOrOpts === 'object') ? idOrOpts.id : idOrOpts;
+  const expected = (idOrOpts && typeof idOrOpts === 'object') ? Number(idOrOpts.size || idOrOpts.totalBytes || 0) : 0;
   const safeId = sanitizeDocId(id);
+  if (Number.isFinite(expected) && expected > MAX_DOC_BYTES) {
+    throw new Error('Document exceeds the 1 GB local attachment limit.');
+  }
   const dir = libraryFilesDir();
+  if (Number.isFinite(expected) && expected > 0 && !(await hasFreeSpace(dir, expected))) {
+    throw new Error(SPACE_ERROR_MESSAGE);
+  }
   const tmpId = `${safeId}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
   const tmpPath = path.join(dir, `${tmpId}.tmp`);
   const ws = fs.createWriteStream(tmpPath);
-  pendingWriteStreams.set(tmpId, { ws, tmpPath, safeId, total: 0 });
+  const entry = { ws, tmpPath, safeId, total: 0, error: null };
+  ws.on('error', (err) => { entry.error = err; });
+  pendingWriteStreams.set(tmpId, entry);
   return tmpId;
 });
 
 ipcMain.handle('ctc:save-doc-chunk', async (_ev, { tmpId, chunk }) => {
   const entry = pendingWriteStreams.get(String(tmpId || ''));
   if (!entry) throw new Error('Upload stream not found');
+  if (entry.error) {
+    const err = formatFsError(entry.error);
+    await abortPendingWrite(tmpId, entry);
+    throw err;
+  }
   const buf = Buffer.from(chunk);
   entry.total += buf.length;
   if (entry.total > MAX_DOC_BYTES) {
-    try { entry.ws.destroy(); } catch (e) {}
-    try { await fs.promises.unlink(entry.tmpPath); } catch (e) {}
-    pendingWriteStreams.delete(tmpId);
-    throw new Error('Document exceeds 150 MB limit');
+    await abortPendingWrite(tmpId, entry);
+    throw new Error('Document exceeds the 1 GB local attachment limit.');
   }
-  await new Promise((resolve, reject) => {
-    const ok = entry.ws.write(buf, (err) => { if (err) reject(err); });
-    if (ok) resolve();
-    else entry.ws.once('drain', resolve);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      const ok = entry.ws.write(buf, (err) => { if (err) reject(err); });
+      if (ok) resolve();
+      else entry.ws.once('drain', resolve);
+    });
+  } catch (err) {
+    await abortPendingWrite(tmpId, entry);
+    throw formatFsError(err);
+  }
   return { total: entry.total };
 });
 
@@ -383,12 +479,19 @@ ipcMain.handle('ctc:save-doc-finish', async (_ev, { tmpId, id }) => {
   if (!entry) throw new Error('Upload stream not found');
   pendingWriteStreams.delete(tmpId);
   const safeId = sanitizeDocId(id || entry.safeId);
-  await new Promise((resolve, reject) => {
-    entry.ws.on('error', reject);
-    entry.ws.end(resolve);
-  });
-  const dest = path.join(libraryFilesDir(), safeId);
-  await fs.promises.rename(entry.tmpPath, dest);
+  try {
+    if (entry.error) throw entry.error;
+    await new Promise((resolve, reject) => {
+      entry.ws.on('error', reject);
+      entry.ws.end(resolve);
+    });
+    const dest = path.join(libraryFilesDir(), safeId);
+    await fs.promises.rename(entry.tmpPath, dest);
+  } catch (e) {
+    try { if (entry.ws) entry.ws.destroy(); } catch (_) {}
+    try { await fs.promises.unlink(entry.tmpPath); } catch (_) {}
+    throw formatFsError(e);
+  }
   return { ok: true, size: entry.total };
 });
 
@@ -413,6 +516,21 @@ ipcMain.handle('ctc:get-doc-info', async (_ev, id) => {
   }
 });
 
+// Local file URL used by <video>/<audio>/<img> so large attachments stream from disk
+// instead of being copied through IPC into renderer memory.
+ipcMain.handle('ctc:get-doc-file-url', async (_ev, id) => {
+  const safeId = sanitizeDocId(id);
+  const full = resolveExistingDocPath(safeId);
+  if (!full) return { url: '' };
+  try {
+    const st = await fs.promises.stat(full);
+    if (!st.isFile() || st.size <= 0) return { url: '' };
+    return { url: pathToFileURL(full).href };
+  } catch (e) {
+    return { url: '' };
+  }
+});
+
 ipcMain.handle('ctc:read-doc-range', async (_ev, { id, start, end }) => {
   const safeId = sanitizeDocId(id);
   const full = resolveExistingDocPath(safeId);
@@ -434,12 +552,18 @@ ipcMain.handle('ctc:read-doc-range', async (_ev, { id, start, end }) => {
 ipcMain.handle('ctc:save-doc', async (_ev, { id, bytes }) => {
   const safeId = sanitizeDocId(id);
   const buf = Buffer.from(bytes);
-  if (buf.length > MAX_DOC_BYTES) throw new Error('Document exceeds 150 MB limit');
+  if (buf.length > MAX_DOC_BYTES) throw new Error('Document exceeds the 1 GB local attachment limit.');
   const dir = libraryFilesDir();
+  if (!(await hasFreeSpace(dir, buf.length))) throw new Error(SPACE_ERROR_MESSAGE);
   const dest = path.join(dir, safeId);
   const tmp = path.join(dir, `${safeId}.${Date.now()}.tmp`);
-  await fs.promises.writeFile(tmp, buf);
-  await fs.promises.rename(tmp, dest);
+  try {
+    await fs.promises.writeFile(tmp, buf);
+    await fs.promises.rename(tmp, dest);
+  } catch (e) {
+    try { await fs.promises.unlink(tmp); } catch (_) {}
+    throw formatFsError(e);
+  }
   return { ok: true, size: buf.length };
 });
 
@@ -448,6 +572,9 @@ ipcMain.handle('ctc:read-doc', async (_ev, id) => {
   const full = resolveExistingDocPath(safeId);
   if (!full) return null;
   try {
+    const st = await fs.promises.stat(full);
+    if (!st.isFile()) return null;
+    if (st.size > MEMORY_READ_MAX_BYTES) throw new Error(MEMORY_TOO_LARGE_MESSAGE);
     const buf = await fs.promises.readFile(full);
     return new Uint8Array(buf);
   } catch (e) {
@@ -466,22 +593,40 @@ ipcMain.handle('ctc:delete-doc', async (_ev, id) => {
 ipcMain.handle('ctc:open-presentation', async (ev, { name, bytes }) => {
   const safeName = sanitizeDocName(name, ['ppt', 'pptx', 'odp']);
   const buf = Buffer.from(bytes);
-  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds 150 MB limit');
-  const outPath = path.join(tempDocsDir(), safeName);
-  await fs.promises.writeFile(outPath, buf);
+  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds the 1 GB local attachment limit.');
+  if (buf.length > MEMORY_READ_MAX_BYTES) throw new Error(MEMORY_TOO_LARGE_MESSAGE);
+  const dir = tempDocsDir();
+  if (!(await hasFreeSpace(dir, buf.length))) throw new Error(SPACE_ERROR_MESSAGE);
+  const outPath = path.join(dir, safeName);
+  try {
+    await fs.promises.writeFile(outPath, buf);
+  } catch (e) {
+    try { await fs.promises.unlink(outPath); } catch (_) {}
+    throw formatFsError(e);
+  }
   const errMsg = await shell.openPath(outPath);
-  if (errMsg) throw new Error(errMsg);
+  if (errMsg) {
+    try { await fs.promises.unlink(outPath); } catch (_) {}
+    throw new Error(errMsg);
+  }
   return { ok: true, path: outPath };
 });
 
 ipcMain.handle('ctc:convert-presentation-pdf', async (ev, { name, bytes }) => {
   const safeName = sanitizeDocName(name, ['ppt', 'pptx', 'odp']);
   const buf = Buffer.from(bytes);
-  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds 150 MB limit');
+  if (buf.length > MAX_DOC_BYTES) throw new Error('Presentation exceeds the 1 GB local attachment limit.');
+  if (buf.length > MEMORY_READ_MAX_BYTES) throw new Error(MEMORY_TOO_LARGE_MESSAGE);
+  if (!(await hasFreeSpace(tempDocsDir(), buf.length))) throw new Error(SPACE_ERROR_MESSAGE);
   const workDir = path.join(tempDocsDir(), 'conv-' + Date.now());
   await fs.promises.mkdir(workDir, { recursive: true });
   const inPath = path.join(workDir, safeName);
-  await fs.promises.writeFile(inPath, buf);
+  try {
+    await fs.promises.writeFile(inPath, buf);
+  } catch (e) {
+    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    throw formatFsError(e);
+  }
   const soffice = findSoffice();
   try {
     await new Promise((res, rej) => {
@@ -789,11 +934,21 @@ ipcMain.handle('ctc:save-revised-doc', async (ev, { defaultName, bytes }) => {
 
 app.whenReady().then(() => {
   if (!gotSingleLock) return;
+  // Clear temp files left by an interrupted large copy/upload in a previous session.
+  try { cleanupStaleTempFiles(libraryFilesDir(), 0).catch(() => {}); } catch (e) {}
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['notifications', 'fileSystem', 'clipboard-sanitized-write', 'media'].includes(permission)));
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
+function cleanupPendingWritesSync() {
+  for (const [tmpId, entry] of pendingWriteStreams.entries()) {
+    try { if (entry && entry.ws) entry.ws.destroy(); } catch (e) {}
+    try { if (entry && entry.tmpPath) fs.unlinkSync(entry.tmpPath); } catch (e) {}
+    pendingWriteStreams.delete(tmpId);
+  }
+}
 app.on('will-quit', () => {
+  cleanupPendingWritesSync();
   try { fs.rmSync(path.join(app.getPath('temp'), 'cover-to-cover-docs'), { recursive: true, force: true }); } catch (e) {}
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
