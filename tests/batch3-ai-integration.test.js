@@ -11,9 +11,9 @@ const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 const indexSrc = read('www/index.html');
 const voiceSrc = read('www/vendor/voice-input.js');
 const aiAssistantSrc = read('www/vendor/ai-assistant.js');
-const mainActivity = read('android/app/src/main/java/com/callifae/covertocover/MainActivity.java');
-const safJava = read('android/app/src/main/java/com/callifae/covertocover/SafDiscoveryPlugin.java');
-const manifest = read('android/app/src/main/AndroidManifest.xml');
+const mainActivity = read('android-plugins/MainActivity.java');
+const safJava = read('android-plugins/SafDiscoveryPlugin.java');
+const manifest = read('android-plugins/AndroidManifest.xml');
 const backendTs = read('supabase/functions/ai-study-assistant/index.ts');
 const FileIdentity = require(path.join(rootDir, 'www/vendor/file-identity.js'));
 

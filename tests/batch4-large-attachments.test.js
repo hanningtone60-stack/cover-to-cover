@@ -13,7 +13,7 @@ const syncSrc = fs.readFileSync(path.join(rootDir, 'www', 'supabase-sync.js'), '
 const configSrc = fs.readFileSync(path.join(rootDir, 'www', 'supabase-config.js'), 'utf8');
 const electronMain = fs.readFileSync(path.join(rootDir, 'electron', 'main.js'), 'utf8');
 const electronPreload = fs.readFileSync(path.join(rootDir, 'electron', 'preload.js'), 'utf8');
-const javaSrc = fs.readFileSync(path.join(rootDir, 'android', 'app', 'src', 'main', 'java', 'com', 'callifae', 'covertocover', 'SafDiscoveryPlugin.java'), 'utf8');
+const javaSrc = fs.readFileSync(path.join(rootDir, 'android-plugins', 'SafDiscoveryPlugin.java'), 'utf8');
 const FsSafety = require(path.join(rootDir, 'electron', 'fs-safety.js'));
 
 function section(src, startMarker, endMarker) {

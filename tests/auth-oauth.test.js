@@ -297,7 +297,7 @@ test('2. Production web OAuth redirect uses real deployed origin and never local
 });
 
 test('3. Android OAuth uses custom deep-link scheme, opens external browser, and returns to installed app', async (t) => {
-  const manifest = fs.readFileSync(path.join(rootDir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  const manifest = fs.readFileSync(path.join(rootDir, 'android-plugins', 'AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /android:scheme="com\.callifae\.covertocover"/);
 
   const openedUrls = [];

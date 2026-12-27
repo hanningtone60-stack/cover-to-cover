@@ -11,7 +11,7 @@ const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 const indexSrc = read('www/index.html');
 const electronMain = read('electron/main.js');
 const electronPreload = read('electron/preload.js');
-const safJava = read('android/app/src/main/java/com/callifae/covertocover/SafDiscoveryPlugin.java');
+const safJava = read('android-plugins/SafDiscoveryPlugin.java');
 const UnitSearch = require(path.join(rootDir, 'www/vendor/unit-search.js'));
 const FileIdentity = require(path.join(rootDir, 'www/vendor/file-identity.js'));
 

@@ -8,79 +8,28 @@ const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
 const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'callifae', 'covertocover');
 const safSrcPath = path.join(rootDir, 'android-plugins', 'SafDiscoveryPlugin.java');
+const mainActSrcPath = path.join(rootDir, 'android-plugins', 'MainActivity.java');
+const manifestSrcPath = path.join(rootDir, 'android-plugins', 'AndroidManifest.xml');
 const versionPath = path.join(rootDir, 'android-version.json');
 
 if (!fs.existsSync(appGradlePath)) {
   throw new Error('android/app/build.gradle not found. Run `npx cap add android` first.');
 }
 
-// 0. Install & register SafDiscoveryPlugin for Android SAF folder discovery
-if (fs.existsSync(safSrcPath) && fs.existsSync(javaPkgDir)) {
-  fs.copyFileSync(safSrcPath, path.join(javaPkgDir, 'SafDiscoveryPlugin.java'));
-  const mainActPath = path.join(javaPkgDir, 'MainActivity.java');
-  if (fs.existsSync(mainActPath)) {
-    const mainActJava = [
-      'package com.callifae.covertocover;',
-      '',
-      'import android.content.Intent;',
-      'import android.graphics.Color;',
-      'import android.os.Build;',
-      'import android.os.Bundle;',
-      'import android.view.View;',
-      'import android.view.Window;',
-      'import androidx.core.graphics.Insets;',
-      'import androidx.core.view.ViewCompat;',
-      'import androidx.core.view.WindowCompat;',
-      'import androidx.core.view.WindowInsetsCompat;',
-      'import androidx.core.view.WindowInsetsControllerCompat;',
-      'import com.getcapacitor.BridgeActivity;',
-      '',
-      'public class MainActivity extends BridgeActivity {',
-      '    @Override',
-      '    public void onCreate(Bundle savedInstanceState) {',
-      '        registerPlugin(SafDiscoveryPlugin.class);',
-      '        super.onCreate(savedInstanceState);',
-      '        SafDiscoveryPlugin.captureOpenIntent(this, getIntent());',
-      '        Window window = getWindow();',
-      '        if (window != null) {',
-      '            int bg = Color.parseColor("#0E1420");',
-      '            window.getDecorView().setBackgroundColor(bg);',
-      '            if (Build.VERSION.SDK_INT < 35) {',
-      '                window.setStatusBarColor(bg);',
-      '                window.setNavigationBarColor(bg);',
-      '            }',
-      '            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());',
-      '            if (controller != null) {',
-      '                controller.setAppearanceLightStatusBars(false);',
-      '                controller.setAppearanceLightNavigationBars(false);',
-      '            }',
-      '        }',
-      '        View content = findViewById(android.R.id.content);',
-      '        if (content != null) {',
-      '            content.setBackgroundColor(Color.parseColor("#0E1420"));',
-      '            ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {',
-      '                Insets bars = windowInsets.getInsets(',
-      '                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime()',
-      '                );',
-      '                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);',
-      '                return WindowInsetsCompat.CONSUMED;',
-      '            });',
-      '        }',
-      '    }',
-      '',
-      '    @Override',
-      '    protected void onNewIntent(Intent intent) {',
-      '        super.onNewIntent(intent);',
-      '        setIntent(intent);',
-      '        SafDiscoveryPlugin.captureOpenIntent(this, intent);',
-      '    }',
-      '}',
-      ''
-    ].join('\n');
-    fs.writeFileSync(mainActPath, mainActJava);
-    console.log('Configured SafDiscoveryPlugin in MainActivity.java');
-  }
+// 0. Install tracked native templates (source of truth for clean builds)
+if (!fs.existsSync(javaPkgDir)) {
+  throw new Error('Android Java package directory not found. Run `npx cap add android` first.');
 }
+if (!fs.existsSync(path.dirname(manifestPath))) {
+  throw new Error('Android manifest directory not found. Run `npx cap add android` first.');
+}
+for (const src of [safSrcPath, mainActSrcPath, manifestSrcPath]) {
+  if (!fs.existsSync(src)) throw new Error(`Missing Android template: ${src}`);
+}
+fs.copyFileSync(safSrcPath, path.join(javaPkgDir, 'SafDiscoveryPlugin.java'));
+fs.copyFileSync(mainActSrcPath, path.join(javaPkgDir, 'MainActivity.java'));
+fs.copyFileSync(manifestSrcPath, manifestPath);
+console.log('Installed tracked Android native templates: SafDiscoveryPlugin.java, MainActivity.java, AndroidManifest.xml');
 
 // 0b. Generate offline alarm WAVs and sync into android/app/src/main/res/raw
 try {
