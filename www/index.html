@@ -911,10 +911,13 @@ details.faq-item>p{margin:8px 0 0;color:var(--muted);font-size:.88rem;overflow-w
 .viewer[data-ann="pen"] .textLayer,.viewer[data-ann="eraser"] .textLayer{pointer-events:none;user-select:none;-webkit-user-select:none}
 .pdf-ink-layer{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
 .pdf-ann-svg{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none;overflow:visible}
-.viewer[data-ann="pen"] .pdf-ann-svg,.viewer[data-ann="eraser"] .pdf-ann-svg,.viewer[data-ann="hl"] .pdf-ann-svg{pointer-events:all;touch-action:none}
-.viewer[data-ann="pen"]:not(.pen-only) .pdf-stage,.viewer[data-ann="eraser"] .pdf-stage{touch-action:none;overscroll-behavior:none}
-.viewer[data-ann="pen"].pen-only .pdf-ann-svg{touch-action:pan-x pan-y}
-.viewer[data-ann="pen"].pen-only.pen-drawing .pdf-stage,.viewer[data-ann="pen"].pen-only.pen-drawing .pdf-ann-svg{touch-action:none;overflow:hidden}
+/* Pen/eraser surfaces always opt out of browser panning/zooming. touch-action is latched by the
+   browser at pointerdown, so it must never depend on a class toggled during the stroke or on
+   Stylus-only mode; otherwise the browser can steal/cancel stylus strokes as pan gestures. */
+.viewer[data-ann="pen"] .pdf-ann-svg,.viewer[data-ann="eraser"] .pdf-ann-svg{pointer-events:all;touch-action:none}
+/* Highlighting selects the text layer underneath, so the ink SVG must not intercept input. */
+.viewer[data-ann="hl"] .pdf-ann-svg{pointer-events:none;touch-action:auto}
+.viewer[data-ann="pen"] .pdf-stage,.viewer[data-ann="eraser"] .pdf-stage{touch-action:none;overscroll-behavior:none}
 /* Pen thickness & controls */
 .ann-size-wrap{display:inline-flex;align-items:center;gap:5px;padding:0 4px}
 .ann-size-wrap input[type="range"]{width:68px;accent-color:#5EEAD4;cursor:pointer;height:18px}
@@ -1814,7 +1817,7 @@ function loadState(){
 let S=loadState();
 applyTheme(S.settings.theme,S.settings.readFont);
 const OWNER='Callifae';
-const APP_VERSION='1.0.8';
+const APP_VERSION='1.0.9';
 const GITHUB_REPO="hanningtone60-stack/cover-to-cover";
 const PAGES_VERSION_URL="https://hanningtone60-stack.github.io/cover-to-cover/version.json";
 const DEFAULT_SUPPORT_EMAIL='covertocover.support@gmail.com';
@@ -4630,7 +4633,7 @@ function distPointToSegSq(px,py,ax,ay,bx,by){
   const cx=ax+t*dx,cy=ay+t*dy;
   return (px-cx)*(px-cx)+(py-cy)*(py-cy);
 }
-function eraseAtPoint(pageNum,nx,ny){
+function eraseAtPoint(pageNum,nx,ny,opts){
   const list=annPageList(pageNum,false);
   if(!list||!list.length)return 0;
   const radius=annEraserRadius(),rSq=radius*radius,kept=[],removed=[];
@@ -4652,7 +4655,7 @@ function eraseAtPoint(pageNum,nx,ny){
   docAnns.pages[pageNum]=kept;
   pushAnnUndo({op:'del',page:pageNum,items:removed});
   if(V&&V.rec)syncCall('recordAnnotationErase',V.rec.id,removed.map(x=>x.id));
-  renderAnnPage(pageNum);updateAnnUi();commitAnnSave();
+  if(!opts||!opts.defer){renderAnnPage(pageNum);updateAnnUi();commitAnnSave();}
   return removed.length;
 }
 function applyAnnHistoryStep(step,dir){
@@ -5939,20 +5942,54 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
       pdfLiveZoom.commitTimer=setTimeout(commitLiveZoom,120);
     },{passive:false});
 
-    // Pinch-to-zoom, double-tap AI Tutor activation, and tap-to-toggle floating chrome
+    // Pinch-to-zoom, double-tap AI Tutor activation, tap-to-toggle chrome, and stylus-mode finger scrolling
+    let drawAct=null;
     let pinchD0=0,pinching=false,pinchMid={x:0,y:0},lastPinchAt=0;
     let tapStart={x:0,y:0,t:0},lastTapAt=0,lastTapPos={x:0,y:0},tapTimer=0;
+    let fingerPan=null,fingerPanRaf=0;
     const dist2=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+    const stylusFingerScroll=()=>(annMode==='pen'||annMode==='eraser')&&!!annPrefs.penOnly&&annPrefs.touchMode!=='disabled';
+    const stopFingerPan=()=>{
+      fingerPan=null;
+      if(fingerPanRaf){try{cancelAnimationFrame(fingerPanRaf)}catch(err){}fingerPanRaf=0}
+    };
+    const panNow=()=>((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now());
+    const startFingerPanMomentum=(vx,vy)=>{
+      if(fingerPanRaf){try{cancelAnimationFrame(fingerPanRaf)}catch(err){}fingerPanRaf=0}
+      const speed=Math.hypot(vx,vy);
+      if(speed<0.06||speed>6)return;
+      let lastT=0;
+      const step=ts=>{
+        fingerPanRaf=0;
+        if(!lastT)lastT=ts;
+        const dt=Math.max(0,Math.min(34,ts-lastT));lastT=ts;
+        if(!dt||fingerPan||pinching||drawAct||!stage.isConnected)return;
+        stage.scrollLeft-=vx*dt;stage.scrollTop-=vy*dt;
+        const decay=Math.pow(0.9945,dt);
+        vx*=decay;vy*=decay;
+        if(Math.hypot(vx,vy)>0.025)fingerPanRaf=requestAnimationFrame(step);
+      };
+      fingerPanRaf=requestAnimationFrame(step);
+    };
     stage.addEventListener('touchstart',e=>{
+      // Ignore palms/second touches while a pen stroke is active (prevents scroll/zoom hijacking pen strokes).
+      // Finger strokes (Stylus-only off) still allow two-finger pinch-zoom, matching the previous behavior.
+      if(drawAct&&drawAct.pointerType==='pen')return;
       if(e.touches.length===2){
         clearTimeout(tapTimer);lastTapAt=0;
+        stopFingerPan();
         pinching=true;
         pinchD0=Math.max(10,dist2(e.touches[0],e.touches[1]));
         const r=stage.getBoundingClientRect();
         pinchMid={x:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,y:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top};
         beginLiveZoom(pinchMid.x,pinchMid.y);
       }else if(e.touches.length===1){
-        tapStart={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()};
+        const t=e.touches[0];
+        tapStart={x:t.clientX,y:t.clientY,t:Date.now()};
+        if(stylusFingerScroll()&&!(e.target&&e.target.closest&&e.target.closest('button,a,input,select,textarea,label'))){
+          if(fingerPanRaf){try{cancelAnimationFrame(fingerPanRaf)}catch(err){}fingerPanRaf=0}
+          fingerPan={id:t.identifier,x:t.clientX,y:t.clientY,lastT:panNow(),moveT:0,vx:0,vy:0};
+        }
       }
     },{passive:true});
     stage.addEventListener('touchmove',e=>{
@@ -5962,7 +5999,22 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
         pinchMid={x:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,y:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top};
         const rawRatio=dist2(e.touches[0],e.touches[1])/pinchD0;
         if(pdfLiveZoom)updateLiveZoom(pdfLiveZoom.scale0*rawRatio,pinchMid.x,pinchMid.y);
+        return;
       }
+      if(!fingerPan)return;
+      if(drawAct||e.touches.length!==1){stopFingerPan();return}
+      let t=null;
+      for(const touch of e.touches){if(touch.identifier===fingerPan.id){t=touch;break}}
+      if(!t)return;
+      if(e.cancelable)e.preventDefault();
+      const dx=t.clientX-fingerPan.x,dy=t.clientY-fingerPan.y;
+      if(!dx&&!dy)return;
+      const now=panNow();
+      const dt=Math.max(1,now-fingerPan.lastT);
+      fingerPan.vx=fingerPan.vx*0.35+(dx/dt)*0.65;
+      fingerPan.vy=fingerPan.vy*0.35+(dy/dt)*0.65;
+      fingerPan.x=t.clientX;fingerPan.y=t.clientY;fingerPan.lastT=now;fingerPan.moveT=now;
+      stage.scrollLeft-=dx;stage.scrollTop-=dy;
     },{passive:false});
     let lastTouchHandledAt=0;
     const endPinch=()=>{
@@ -5973,6 +6025,17 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
     };
     stage.addEventListener('touchend',e=>{
       if(pinching&&e.touches.length<2){endPinch();return}
+      if(fingerPan){
+        let ended=false;
+        for(const t of e.changedTouches){if(t.identifier===fingerPan.id){ended=true;break}}
+        if(ended){
+          const active=panNow()-fingerPan.moveT<90;
+          const vx=fingerPan.vx,vy=fingerPan.vy;
+          fingerPan=null;
+          if(active)startFingerPanMomentum(vx,vy);
+          return;
+        }
+      }
       if(e.changedTouches.length===1&&e.touches.length===0){
         if(annMode==='hl')setTimeout(()=>captureTextSelectionHighlight(),40);
         const ct=e.changedTouches[0];
@@ -5991,7 +6054,7 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
         }
       }
     },{passive:true});
-    stage.addEventListener('touchcancel',endPinch,{passive:true});
+    stage.addEventListener('touchcancel',()=>{stopFingerPan();endPinch();},{passive:true});
     stage.addEventListener('click',e=>{
       if(Date.now()-lastTouchHandledAt<500)return;
       if(e.target.closest('button,a,input'))return;
@@ -6010,7 +6073,6 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
     });
 
     // Annotation pointer handling (text highlight, pressure-sensitive stylus/touch ink, eraser)
-    let drawAct=null;
     const viewerEl=$('#viewer');
     const normPt=(wrap,cx,cy)=>{const r=wrap.getBoundingClientRect();return[Math.max(0,Math.min(1,+((cx-r.left)/Math.max(1,r.width)).toFixed(4))),Math.max(0,Math.min(1,+((cy-r.top)/Math.max(1,r.height)).toFixed(4)))]};
     const eventPressure=e=>{
@@ -6054,13 +6116,15 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
       const pageNum=Number(wrap.dataset.page);if(!(pageNum>=1))return;
       if(drawAct)return;
       e.preventDefault();
+      if(pinching)endPinch();
+      stopFingerPan();
       try{svg.setPointerCapture(e.pointerId)}catch(err){}
       pdfDrawPage=pageNum;
       if(viewerEl)viewerEl.classList.add('pen-drawing');
       if(annMode==='eraser'){
         const [nx,ny]=normPt(wrap,e.clientX,e.clientY);
         eraseAtPoint(pageNum,nx,ny);
-        drawAct={mode:'eraser',id:e.pointerId,page:pageNum,wrap};
+        drawAct={mode:'eraser',id:e.pointerId,pointerType:e.pointerType||'',page:pageNum,wrap,erased:0,paintRaf:0};
         return;
       }
       const m=pdfPageMeta[pageNum-1];const vbH=annViewBoxH(m);
@@ -6081,24 +6145,39 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
       }
       let live=null;
       if(!surface)live=liveSvgFor(svg,stroke,vbH);
-      drawAct={mode:'pen',id:e.pointerId,page:pageNum,wrap,svg,live,vbH,stroke,surface,useSurface:!!surface};
-    });
+      drawAct={mode:'pen',id:e.pointerId,pointerType:e.pointerType||'',page:pageNum,wrap,svg,live,vbH,stroke,surface,useSurface:!!surface};
+    },{passive:false});
     stage.addEventListener('pointermove',e=>{
       if(!drawAct||e.pointerId!==drawAct.id)return;
       if(drawAct.mode==='eraser'){
         if(e.cancelable)e.preventDefault();
+        let removedNow=0;
         for(const ce of coalesced(e)){
           const [nx,ny]=normPt(drawAct.wrap,ce.clientX,ce.clientY);
-          eraseAtPoint(drawAct.page,nx,ny);
+          const n=eraseAtPoint(drawAct.page,nx,ny,{defer:true});
+          if(n)removedNow+=n;
+        }
+        if(removedNow){
+          drawAct.erased+=removedNow;
+          if(!drawAct.paintRaf){
+            const pageNum=drawAct.page;
+            drawAct.paintRaf=requestAnimationFrame(()=>{
+              if(drawAct)drawAct.paintRaf=0;
+              if(V&&V.kind==='pdf'){renderAnnPage(pageNum);updateAnnUi()}
+            });
+          }
         }
         return;
       }
       if(drawAct.mode==='pen'){
         if(e.cancelable)e.preventDefault();
         const stroke=drawAct.stroke;
+        const rect=drawAct.wrap.getBoundingClientRect();
+        const rw=Math.max(1,rect.width),rh=Math.max(1,rect.height);
         let changed=false;
         for(const ce of coalesced(e)){
-          const [nx,ny]=normPt(drawAct.wrap,ce.clientX,ce.clientY);
+          const nx=Math.max(0,Math.min(1,+((ce.clientX-rect.left)/rw).toFixed(4)));
+          const ny=Math.max(0,Math.min(1,+((ce.clientY-rect.top)/rh).toFixed(4)));
           if(drawAct.useSurface&&drawAct.surface){
             if(drawAct.surface.pushPoint(nx,ny,eventPressure(ce)))changed=true;
           }else{
@@ -6110,16 +6189,38 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
         }
         if(changed&&!drawAct.useSurface&&drawAct.live)drawAct.live.setAttribute('d',svgPathForPts(stroke.pts,drawAct.vbH));
       }
-    });
+    },{passive:false});
     const finishDraw=e=>{
-      if(annMode==='hl'){setTimeout(()=>captureTextSelectionHighlight(),30);return}
-      if(!drawAct||(e&&e.pointerId!==drawAct.id))return;
+      // Finish an active stroke first, whatever the current mode is. Otherwise switching to
+      // highlight mid-stroke, or losing pointer capture, would leave drawAct active forever.
+      if(!drawAct||(e&&e.pointerId!=null&&e.pointerId!==drawAct.id)){
+        if(annMode==='hl'&&(!e||e.type==='pointerup'))setTimeout(()=>captureTextSelectionHighlight(),30);
+        return;
+      }
       const act=drawAct;drawAct=null;pdfDrawPage=0;
       if(viewerEl)viewerEl.classList.remove('pen-drawing');
       if(act.mode==='pen'){
         const stroke=act.stroke;
+        // Fold the lift sample/coalesced tail into the stroke so fast pen lifts keep the last segment.
+        if(e&&e.type==='pointerup'&&act.wrap){
+          const rect=act.wrap.getBoundingClientRect();
+          const rw=Math.max(1,rect.width),rh=Math.max(1,rect.height);
+          let tailPts=[e];
+          try{if(typeof e.getCoalescedEvents==='function'){const list=e.getCoalescedEvents();if(list&&list.length)tailPts=list}}catch(err){}
+          for(const ce of tailPts){
+            const nx=Math.max(0,Math.min(1,+((ce.clientX-rect.left)/rw).toFixed(4)));
+            const ny=Math.max(0,Math.min(1,+((ce.clientY-rect.top)/rh).toFixed(4)));
+            if(act.useSurface&&act.surface){
+              try{act.surface.pushPoint(nx,ny,eventPressure(ce))}catch(err){}
+            }else{
+              const prev=stroke.pts[stroke.pts.length-1];
+              if(!prev||Math.hypot(nx-prev[0],ny-prev[1])>=0.0006){stroke.pts.push([nx,ny]);stroke.pressures.push(eventPressure(ce))}
+            }
+          }
+        }
+        let paintedOnBase=false;
         if(act.useSurface&&act.surface){
-          try{act.surface.endStroke()}catch(err){}
+          try{act.surface.endStroke();paintedOnBase=true}catch(err){}
         }
         if(act.live&&act.live.parentNode)act.live.remove();
         if(!stroke.pts.length){
@@ -6131,12 +6232,31 @@ async function renderPdf(file,body,pos,preloadedBytes,sourceOpts){
           if(!docAnns.pages[act.page])docAnns.pages[act.page]=[];
           docAnns.pages[act.page].push(stroke);
           pushAnnUndo({op:'add',page:act.page,id:stroke.id,item:stroke});
-          renderAnnPage(act.page);updateAnnUi();commitAnnSave();
+          // endStroke already painted the finished stroke onto the committed canvas; repainting the
+          // whole page here would add a hitch at the end of every stroke.
+          if(!paintedOnBase)renderAnnPage(act.page);
+          updateAnnUi();commitAnnSave();
         }
-      }else{updateAnnUi()}
+      }else{
+        if(act.paintRaf){try{cancelAnimationFrame(act.paintRaf)}catch(err){}act.paintRaf=0}
+        // Apply the lift sample/coalesced tail so fast eraser swipes do not lose the last position.
+        if(e&&e.type==='pointerup'&&act.wrap){
+          const rect=act.wrap.getBoundingClientRect();
+          const rw=Math.max(1,rect.width),rh=Math.max(1,rect.height);
+          for(const ce of coalesced(e)){
+            const nx=Math.max(0,Math.min(1,+((ce.clientX-rect.left)/rw).toFixed(4)));
+            const ny=Math.max(0,Math.min(1,+((ce.clientY-rect.top)/rh).toFixed(4)));
+            const n=eraseAtPoint(act.page,nx,ny,{defer:true});
+            if(n)act.erased+=n;
+          }
+        }
+        if(act.erased>0){renderAnnPage(act.page);updateAnnUi();commitAnnSave()}
+        else updateAnnUi();
+      }
     };
     stage.addEventListener('pointerup',finishDraw);
     stage.addEventListener('pointercancel',finishDraw);
+    stage.addEventListener('lostpointercapture',finishDraw);
 
     $('#pdf-bar').hidden=false;$('#pdf-ann-bar').hidden=false;
     syncViewerMenuVisibility();syncPdfTintUi();

@@ -285,6 +285,7 @@
     let logicalW = 1, logicalH = 1;
     let committed = [];
     let lastDrawnIdx = 0;
+    let baseCssW = 0, baseCssH = 0;
 
     function syncSize(wCss, hCss) {
       logicalW = Math.max(1, wCss);
@@ -297,7 +298,13 @@
         live.width = effW;
         live.height = effH;
       }
-      renderLayer(base, committed, logicalW, logicalH, cap);
+      // Only repaint committed ink when the surface actually changed size. pointerdown calls
+      // syncSize before every stroke; redrawing the whole page there added pen-down latency.
+      if (baseCssW !== logicalW || baseCssH !== logicalH || base.width !== effW || base.height !== effH) {
+        renderLayer(base, committed, logicalW, logicalH, cap);
+        baseCssW = logicalW;
+        baseCssH = logicalH;
+      }
     }
 
     function setCommitted(items, wCss, hCss) {
@@ -307,6 +314,8 @@
         logicalH = Math.max(1, hCss);
       }
       renderLayer(base, committed, logicalW, logicalH, 4096);
+      baseCssW = logicalW;
+      baseCssH = logicalH;
     }
 
     function flushLive() {
@@ -427,10 +436,19 @@
       if (btns > 0 && (btns & 1) === 0) return false; // only primary button held
     }
     if (isPen) return true;
-    if (isTouch) {
-      if (prefs && prefs.penOnly) return false; // stylus-only: finger scrolls!
-      // Palm rejection: ignore broad palm contacts (width/height > 28px on modern touchscreens)
-      if (prefs && prefs.palmRejection && (Number(e.width || 0) > 28 || Number(e.height || 0) > 28)) return false;
+    if (!isMouse) {
+      // Touch (and unknown non-mouse pointers) are rejected in stylus-only mode so fingers scroll.
+      if (prefs && prefs.penOnly) return false;
+      if (prefs && prefs.palmRejection) {
+        // A secondary contact during an active gesture is another finger or a resting palm.
+        if (e.isPrimary === false) return false;
+        // Palm rejection must not reject normal finger contacts. Contact geometry varies a
+        // lot between touchscreens (many phones report 30-45 CSS px for a fingertip), so only
+        // reject contacts that are broad in BOTH axes and clearly palm-sized.
+        const w = Number(e.width) || 0;
+        const h = Number(e.height) || 0;
+        if (w > 40 && h > 40) return false;
+      }
     }
     return true;
   }

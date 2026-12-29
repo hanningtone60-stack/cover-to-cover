@@ -58,6 +58,8 @@ test('Batch 1: palm rejection and stylus-only mode keep finger scrolling availab
   const prefs = Stylus.normalizePrefs({ penOnly: false, palmRejection: true });
   assert.equal(Stylus.shouldDrawPointer({ pointerType: 'pen', pointerId: 4, button: 0 }, prefs, null, 'pen'), true);
   assert.equal(Stylus.shouldDrawPointer({ pointerType: 'touch', pointerId: 2, button: 0, width: 12, height: 12 }, prefs, null, 'pen'), true);
+  assert.equal(Stylus.shouldDrawPointer({ pointerType: 'touch', pointerId: 2, button: 0, width: 34, height: 38, isPrimary: true }, prefs, null, 'pen'), true, 'normal phone fingertip contact must draw');
+  assert.equal(Stylus.shouldDrawPointer({ pointerType: 'touch', pointerId: 2, button: 0, width: 30, height: 26, isPrimary: false }, prefs, null, 'pen'), false, 'secondary touch is rejected as palm/multi-touch');
   assert.equal(Stylus.shouldDrawPointer({ pointerType: 'touch', pointerId: 2, button: 0, width: 44, height: 42 }, prefs, null, 'pen'), false, 'broad palm contact must be rejected');
   assert.equal(Stylus.shouldDrawPointer({ pointerType: 'mouse', pointerId: 1, button: 0 }, prefs, null, 'pen'), true);
   assert.equal(Stylus.shouldDrawPointer({ pointerType: 'mouse', pointerId: 1, button: 2, buttons: 2 }, prefs, null, 'pen'), false);
@@ -328,6 +330,9 @@ test('Batch 1: live PDF ink uses pressure stylus surface, coalesced events, undo
   assert.match(renderPdfBlock, /viewerEl\.classList\.remove\('pen-drawing'\)/);
   assert.doesNotMatch(renderPdfBlock, /stroke-width','3\.5'/);
   assert.doesNotMatch(renderPdfBlock, /annUndoStack\.push/);
+  assert.match(renderPdfBlock, /stage\.addEventListener\('lostpointercapture',finishDraw\)/, 'capture loss must finalize the active stroke');
+  assert.match(indexSrc, /if\(drawAct&&drawAct\.pointerType==='pen'\)return;/, 'only an active pen stroke may block touch gestures');
+  assert.match(renderPdfBlock, /Apply the lift sample\/coalesced tail so fast eraser swipes[\s\S]*?eraseAtPoint\(act\.page,nx,ny,\{defer:true\}\)/, 'eraser must process the final pointerup sample');
 
   const cleanupBlock = section(indexSrc, 'function cleanupPdf()', 'async function ensurePdfJs()');
   assert.match(cleanupBlock, /docAnns=null;annUndoStack=\[\];annRedoStack=\[\]/);
@@ -343,7 +348,9 @@ test('Batch 1: live PDF ink uses pressure stylus surface, coalesced events, undo
   assert.match(layoutBlock, /annResizePages\.push\(m\.page\)/);
   assert.match(layoutBlock, /for\(const p of annResizePages\)renderAnnPage\(p\)/);
 
-  assert.match(indexSrc, /\.viewer\[data-ann="pen"\]\.pen-only \.pdf-ann-svg\{touch-action:pan-x pan-y\}/);
+  assert.match(indexSrc, /\.viewer\[data-ann="pen"\] \.pdf-ann-svg,\.viewer\[data-ann="eraser"\] \.pdf-ann-svg\{pointer-events:all;touch-action:none\}/);
+  assert.doesNotMatch(indexSrc, /\.pen-only[^{}]*\.pdf-ann-svg\{[^}]*touch-action:pan/, 'Stylus-only mode must not enable browser panning on the ink surface (it steals stylus strokes)');
+  assert.match(indexSrc, /const stylusFingerScroll=\(\)=>/, 'Stylus-only finger scrolling must be handled explicitly in JS');
   assert.match(indexSrc, /\.pdf-page-wrap \.ctc-ink-base,\.pdf-page-wrap \.ctc-ink-live\{[^}]*z-index:3/);
 });
 
