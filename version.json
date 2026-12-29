@@ -1,8 +1,8 @@
 {
-  "version": "1.0.8",
-  "tag": "v1.0.8",
-  "releaseNotes": "PDF annotations and stylus writing, split-screen reading, document editing/exports, offline search, AI Tutor voice and selected-text help, Android Open-with/share, large-file support, and sync reliability improvements.",
-  "androidUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.8/app-release.apk",
-  "windowsUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.8/Cover-to-Cover-v1.0.8.exe",
-  "releaseUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/tag/v1.0.8"
+  "version": "1.0.9",
+  "tag": "v1.0.9",
+  "releaseNotes": "Restored finger-based PDF writing, highlighting and erasing; improved stylus responsiveness, continuous strokes, palm rejection and touch handling; fixed eraser final-position handling and interrupted strokes/pointer capture; restored pinch-to-zoom; annotation performance and reliability improvements.",
+  "androidUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.9/app-release.apk",
+  "windowsUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/download/v1.0.9/Cover-to-Cover-v1.0.9.exe",
+  "releaseUrl": "https://github.com/hanningtone60-stack/cover-to-cover/releases/tag/v1.0.9"
 }
